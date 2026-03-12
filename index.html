@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>东莞行动：王牌拍档巡逻日志</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;700;900&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body, #root { height: 100%; width: 100%; overflow-x: hidden; font-family: 'Noto Sans SC', sans-serif; }
+  
+  @keyframes stampDrop {
+    0% { transform: scale(3) rotate(-30deg); opacity: 0; }
+    50% { transform: scale(1.1) rotate(5deg); opacity: 1; }
+    70% { transform: scale(0.95) rotate(-2deg); opacity: 1; }
+    100% { transform: scale(1) rotate(-8deg); opacity: 1; }
+  }
+  @keyframes stampShake {
+    0%, 100% { transform: scale(1) rotate(-8deg); }
+    25% { transform: scale(1.02) rotate(-6deg); }
+    75% { transform: scale(0.98) rotate(-10deg); }
+  }
+  .stamp-anim {
+    animation: stampDrop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) forwards, 
+               stampShake 0.3s ease-in-out 0.6s;
+  }
+  
+  @keyframes fadeInUp {
+    from { opacity: 0; transform: translateY(30px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .fade-in-up { animation: fadeInUp 0.5s ease-out forwards; }
+  
+  @keyframes slideDown {
+    from { opacity: 0; transform: translateY(-20px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .slide-down { animation: slideDown 0.4s ease-out forwards; }
+  
+  @keyframes pulse-glow {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(254, 252, 191, 0.4); }
+    50% { box-shadow: 0 0 20px 10px rgba(254, 252, 191, 0.2); }
+  }
+  .pulse-glow { animation: pulse-glow 2s ease-in-out infinite; }
+  
+  @keyframes confetti-fall {
+    0% { transform: translateY(-100vh) rotate(0deg); opacity: 1; }
+    100% { transform: translateY(100vh) rotate(720deg); opacity: 0; }
+  }
+  .confetti { animation: confetti-fall linear forwards; }
+  
+  @keyframes badgeShine {
+    0% { background-position: -200% center; }
+    100% { background-position: 200% center; }
+  }
+  
+  .shine-effect {
+    background: linear-gradient(90deg, #1a365d 0%, #2c5282 40%, #fefcbf 50%, #2c5282 60%, #1a365d 100%);
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: badgeShine 3s linear infinite;
+  }
+
+  .card-enter { animation: fadeInUp 0.4s ease-out forwards; }
+
+  .scrollbar-hide::-webkit-scrollbar { display: none; }
+  .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+
+  input::placeholder { color: #a0aec0; }
+  input:focus { outline: none; }
+
+  @keyframes syncPulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+  .sync-pulse { animation: syncPulse 1.5s ease-in-out infinite; }
+
+  @keyframes toastIn {
+    from { opacity: 0; transform: translateY(20px) scale(0.9); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes toastOut {
+    from { opacity: 1; transform: translateY(0) scale(1); }
+    to { opacity: 0; transform: translateY(-10px) scale(0.9); }
+  }
+</style>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          'police-blue': '#1a365d',
+          'police-mid': '#2c5282',
+          'police-light': '#3182ce',
+          'cheese-yellow': '#fefcbf',
+          'cheese-deep': '#f6e05e',
+          'stamp-red': '#c53030',
+        }
+      }
+    }
+  }
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback, useMemo } = React;
+
+// ============ SYNC HELPERS ============
+// Generate a short room code
+const generateRoomCode = () => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  const arr = new Uint8Array(6);
+  crypto.getRandomValues(arr);
+  for (let i = 0; i < 6; i++) code += chars[arr[i] % chars.length];
+  return code;
+};
+
+// Encode state to URL-safe base64
+const encodeState = (state) => {
+  try {
+    return btoa(unescape(encodeURIComponent(JSON.stringify(state))));
+  } catch { return ''; }
+};
+
+// Decode state from URL-safe base64
+const decodeState = (str) => {
+  try {
+    return JSON.parse(decodeURIComponent(escape(atob(str))));
+  } catch { return null; }
+};
+
+// Save room data to localStorage
+const saveRoom = (roomCode, data) => {
+  try {
+    localStorage.setItem('patrol_room_' + roomCode, JSON.stringify({ ...data, ts: Date.now() }));
+    localStorage.setItem('patrol_last_room', roomCode);
+  } catch {}
+};
+
+// Load room data from localStorage
+const loadRoom = (roomCode) => {
+  try {
+    const raw = localStorage.getItem('patrol_room_' + roomCode);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+};
+
+// Build a shareable sync URL
+const buildSyncUrl = (roomCode, name1, name2, completed) => {
+  const state = { r: roomCode, n1: name1, n2: name2, c: completed };
+  const base = window.location.href.split('?')[0].split('#')[0];
+  return base + '#' + encodeState(state);
+};
+
+// Parse sync state from URL hash
+const parseSyncFromUrl = () => {
+  const hash = window.location.hash.slice(1);
+  if (!hash) return null;
+  return decodeState(hash);
+};
+
+
+// ============ ICON COMPONENTS ============
+const Icon = ({ name, size = 24, color = 'currentColor', className = '' }) => {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (ref.current && lucide[name]) {
+      ref.current.innerHTML = '';
+      const svg = lucide.createElement(lucide[name]);
+      svg.setAttribute('width', size);
+      svg.setAttribute('height', size);
+      svg.setAttribute('stroke', color);
+      svg.setAttribute('class', className);
+      ref.current.appendChild(svg);
+    }
+  }, [name, size, color]);
+  return <span ref={ref} className={`inline-flex items-center justify-center ${className}`} />;
+};
+
+// ============ DATA ============
+const LOCATIONS = [
+  { id: 1, name: '中兴路骑楼街', icon: 'Building2', emoji: '🏛️',
+    instruction: '报告指挥中心！此处发现大量"历史遗留的浪漫线索"——骑楼檐下的光影交错，疑似制造心动气氛。请立即对此处的烟火气进行【取证拍照】，重点记录两人并肩走过骑楼的证据。',
+    stamp: '取证完毕' },
+  { id: 2, name: '旨亭街', icon: 'Utensils', emoji: '🍜',
+    instruction: '情报显示：旨亭街隐藏着多个"味觉炸弹"。你的任务是——对该区域所有可疑美食进行【试吃排查】，并向搭档汇报口味评分。注意：不许偷吃，必须"共享证物"！',
+    stamp: '排查完毕' },
+  { id: 3, name: '西城楼', icon: 'Landmark', emoji: '🏯',
+    instruction: '古城墙上发现可疑的"浪漫信号源"！请二人组立即前往西城楼城门处，执行【合影备案】任务。备案要求：至少一张搞怪合照，一张正经合照，缺一不可。',
+    stamp: '备案完成' },
+  { id: 4, name: '旗峰山公园', icon: 'Mountain', emoji: '⛰️',
+    instruction: '代号"旗峰"的制高点需要巡逻。你们的掩护身份是"登山情侣"。任务目标：登顶后对着东莞全景大喊一句最想对搭档说的话。注意：音量不达标视为任务失败。',
+    stamp: '巡查合格' },
+  { id: 5, name: '虎英公园', icon: 'Trees', emoji: '🌳',
+    instruction: '线报称虎英公园湖边有"甜蜜嫌疑活动"高发。请前往湖边长椅区进行【蹲点观察】——观察内容为：湖面倒影里谁笑得更好看。请如实记录，不得徇私舞弊。',
+    stamp: '蹲点完成' },
+  { id: 6, name: '33小镇', icon: 'Coffee', emoji: '☕',
+    instruction: '33小镇被标记为"文艺气息超标区域"。紧急任务：找到一家最有感觉的咖啡店/小店，点两杯饮品进行【物证采集】。采集标准：必须碰杯，且需拍下碰杯瞬间。',
+    stamp: '采集完成' },
+  { id: 7, name: '怡丰路', icon: 'ShoppingBag', emoji: '🛍️',
+    instruction: '怡丰路商圈出现"购物欲暴走"预警！你的职责是陪搭档完成一次【安全护送】任务。护送途中允许购买一件小礼物作为"线人报酬"。预算自定，心意无价。',
+    stamp: '护送成功' },
+  { id: 8, name: '东城万达', icon: 'Clapperboard', emoji: '🎬',
+    instruction: '东城万达内部疑似藏有"快乐制造机"（电影院/娃娃机/美食城）。双人行动指令：至少体验一项娱乐设施，并在出口处进行【满意度互评】——给搭档今日表现打分。',
+    stamp: '行动完成' },
+  { id: 9, name: '榴花公园', icon: 'Flower2', emoji: '🌺',
+    instruction: '季节性任务！榴花公园的花丛中可能隐藏着"浪漫密码"。请执行【地毯式搜索】——找到你认为最美的一处花景，牵着搭档的手拍一张"证据照"。这是关键物证。',
+    stamp: '搜证完毕' },
+  { id: 10, name: '文化广场', icon: 'Music', emoji: '🎵',
+    instruction: '最终任务！文化广场是今日巡逻的收官之地。指令：面对广场夜景/日景，给搭档念一段"结案陈词"——内容为今天最开心的瞬间。念完后，本案正式结案。',
+    stamp: '结案归档' },
+];
+
+// ============ TOAST ============
+const Toast = ({ message, visible }) => {
+  if (!message) return null;
+  return (
+    <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[60] pointer-events-none">
+      <div className={`px-5 py-3 rounded-2xl bg-police-blue text-cheese-yellow text-sm font-bold shadow-2xl flex items-center gap-2`}
+           style={{ animation: visible ? 'toastIn 0.3s ease-out forwards' : 'toastOut 0.3s ease-in forwards' }}>
+        <Icon name="CheckCircle" size={16} color="#f6e05e" />
+        {message}
+      </div>
+    </div>
+  );
+};
+
+// ============ CONFETTI ============
+const Confetti = () => {
+  const colors = ['#c53030', '#1a365d', '#f6e05e', '#38a169', '#e53e3e', '#3182ce', '#fefcbf'];
+  const pieces = Array.from({ length: 50 }, (_, i) => ({
+    id: i,
+    left: Math.random() * 100,
+    delay: Math.random() * 2,
+    duration: 2 + Math.random() * 3,
+    color: colors[Math.floor(Math.random() * colors.length)],
+    size: 6 + Math.random() * 8,
+    rotation: Math.random() * 360,
+  }));
+  
+  return (
+    <div className="fixed inset-0 pointer-events-none z-50 overflow-hidden">
+      {pieces.map(p => (
+        <div key={p.id} className="confetti absolute" style={{
+          left: `${p.left}%`,
+          top: '-20px',
+          width: `${p.size}px`,
+          height: `${p.size * 1.4}px`,
+          backgroundColor: p.color,
+          borderRadius: Math.random() > 0.5 ? '50%' : '2px',
+          animationDelay: `${p.delay}s`,
+          animationDuration: `${p.duration}s`,
+          transform: `rotate(${p.rotation}deg)`,
+        }} />
+      ))}
+    </div>
+  );
+};
+
+// ============ STAMP OVERLAY ============
+const StampOverlay = ({ text, onClose }) => {
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-sm"
+         onClick={onClose}>
+      <div className="stamp-anim relative">
+        <div className="w-44 h-44 rounded-full border-[6px] border-stamp-red flex items-center justify-center relative"
+             style={{ boxShadow: 'inset 0 0 20px rgba(197,48,48,0.1)' }}>
+          <div className="absolute inset-2 rounded-full border-2 border-stamp-red/50" />
+          <div className="text-stamp-red font-black text-2xl text-center leading-tight tracking-wider"
+               style={{ textShadow: '1px 1px 0 rgba(197,48,48,0.2)' }}>
+            {text}
+          </div>
+          <div className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full border-2 border-stamp-red flex items-center justify-center">
+            <span className="text-stamp-red text-xs font-bold">✓</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ============ PROGRESS BAR ============
+const ProgressBar = ({ completed, total, name1, name2 }) => {
+  const pct = Math.round((completed / total) * 100);
+  return (
+    <div className="slide-down px-4 py-3 bg-police-blue/95 backdrop-blur-md sticky top-0 z-30 border-b border-police-mid/30">
+      {/* Names */}
+      <div className="flex items-center justify-center gap-2 mb-2">
+        <span className="text-cheese-deep text-xs font-black px-2 py-0.5 bg-cheese-yellow/10 rounded-full">🚔 {name1}</span>
+        <span className="text-cheese-yellow/40 text-xs">&</span>
+        <span className="text-cheese-deep text-xs font-black px-2 py-0.5 bg-cheese-yellow/10 rounded-full">💛 {name2}</span>
+      </div>
+      <div className="flex items-center justify-between mb-1.5">
+        <div className="flex items-center gap-2">
+          <Icon name="Shield" size={16} color="#f6e05e" />
+          <span className="text-cheese-yellow text-xs font-bold tracking-wider">默契值</span>
+        </div>
+        <span className="text-cheese-deep font-black text-sm">{pct}%</span>
+      </div>
+      <div className="w-full h-2.5 bg-police-mid/40 rounded-full overflow-hidden">
+        <div className="h-full rounded-full transition-all duration-700 ease-out relative"
+             style={{ 
+               width: `${pct}%`,
+               background: 'linear-gradient(90deg, #f6e05e, #fefcbf, #f6e05e)',
+             }}>
+          <div className="absolute inset-0 rounded-full" 
+               style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent)', backgroundSize: '200% 100%' }} />
+        </div>
+      </div>
+      <div className="flex justify-between mt-1">
+        <span className="text-police-light/60 text-[10px]">巡逻进度</span>
+        <span className="text-police-light/60 text-[10px]">{completed}/{total} 个据点</span>
+      </div>
+    </div>
+  );
+};
+
+// ============ LOCATION CARD ============
+const LocationCard = ({ location, index, isCompleted, onTap }) => {
+  return (
+    <div className="card-enter" style={{ animationDelay: `${index * 0.06}s`, opacity: 0 }}>
+      <button
+        className={`w-full rounded-2xl p-4 text-left transition-all duration-200 active:scale-[0.97] relative overflow-hidden ${
+          isCompleted 
+            ? 'bg-police-blue/10 border-2 border-police-blue/20' 
+            : 'bg-white border-2 border-police-blue/10 shadow-lg shadow-police-blue/5'
+        }`}
+        onClick={() => onTap(location)}
+      >
+        {isCompleted && (
+          <div className="absolute top-2 right-2 w-7 h-7 rounded-full bg-stamp-red/90 flex items-center justify-center">
+            <span className="text-white text-xs font-bold">✓</span>
+          </div>
+        )}
+        <div className="flex items-center gap-3">
+          <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-2xl shrink-0 ${
+            isCompleted 
+              ? 'bg-police-blue/10' 
+              : 'bg-gradient-to-br from-police-blue to-police-mid'
+          }`}>
+            {isCompleted ? (
+              <span className="opacity-50">{location.emoji}</span>
+            ) : (
+              <span>{location.emoji}</span>
+            )}
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-bold text-police-mid/50 tracking-widest">
+                据点 0{location.id}
+              </span>
+              {!isCompleted && (
+                <span className="text-[9px] px-1.5 py-0.5 bg-cheese-deep/30 text-police-blue rounded-full font-bold">
+                  待巡逻
+                </span>
+              )}
+            </div>
+            <h3 className={`font-bold text-base mt-0.5 ${isCompleted ? 'text-police-blue/40 line-through' : 'text-police-blue'}`}>
+              {location.name}
+            </h3>
+          </div>
+          <div className={`shrink-0 ${isCompleted ? 'opacity-30' : 'opacity-60'}`}>
+            <Icon name="ChevronRight" size={20} color="#1a365d" />
+          </div>
+        </div>
+      </button>
+    </div>
+  );
+};
+
+// ============ MODAL ============
+const MissionModal = ({ location, isCompleted, onComplete, onClose }) => {
+  const [showStamp, setShowStamp] = useState(false);
+
+  const handleComplete = () => {
+    setShowStamp(true);
+    onComplete(location.id);
+    setTimeout(() => {
+      setShowStamp(false);
+      onClose();
+    }, 1800);
+  };
+
+  return (
+    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/50 backdrop-blur-sm"
+         onClick={onClose}>
+      <div className="w-full max-w-lg bg-white rounded-t-3xl p-6 pb-10 fade-in-up max-h-[85vh] overflow-y-auto"
+           onClick={e => e.stopPropagation()}>
+        {/* Header */}
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-police-blue to-police-mid flex items-center justify-center text-xl">
+              {location.emoji}
+            </div>
+            <div>
+              <p className="text-[10px] text-police-mid/50 font-bold tracking-widest">巡逻指令</p>
+              <h3 className="text-police-blue font-black text-lg">{location.name}</h3>
+            </div>
+          </div>
+          <button className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center"
+                  onClick={onClose}>
+            <Icon name="X" size={16} color="#1a365d" />
+          </button>
+        </div>
+        
+        {/* Divider */}
+        <div className="flex items-center gap-2 mb-4">
+          <div className="h-px flex-1 bg-police-blue/10" />
+          <Icon name="FileText" size={14} color="#2c5282" />
+          <span className="text-[10px] text-police-mid font-bold tracking-widest">机密指令</span>
+          <div className="h-px flex-1 bg-police-blue/10" />
+        </div>
+
+        {/* Instruction */}
+        <div className="bg-cheese-yellow/50 rounded-2xl p-4 mb-6 border border-cheese-deep/20">
+          <p className="text-police-blue/80 text-sm leading-relaxed">
+            {location.instruction}
+          </p>
+        </div>
+
+        {/* Action */}
+        {isCompleted ? (
+          <div className="text-center py-4">
+            <div className="inline-flex items-center gap-2 px-6 py-3 bg-police-blue/5 rounded-full">
+              <Icon name="CheckCircle" size={20} color="#c53030" />
+              <span className="text-stamp-red font-bold">本据点已巡逻完毕</span>
+            </div>
+          </div>
+        ) : (
+          <button className="w-full py-4 bg-gradient-to-r from-police-blue to-police-mid rounded-2xl text-white font-black text-lg tracking-wider active:scale-[0.97] transition-transform pulse-glow relative overflow-hidden"
+                  onClick={handleComplete}>
+            <span className="relative z-10 flex items-center justify-center gap-2">
+              <Icon name="ShieldCheck" size={22} color="white" />
+              完成巡逻
+            </span>
+          </button>
+        )}
+      </div>
+      {showStamp && <StampOverlay text={location.stamp} onClose={() => {}} />}
+    </div>
+  );
+};
+
+// ============ HOME PAGE ============
+const HomePage = ({ onStart }) => {
+  const [show, setShow] = useState(false);
+  useEffect(() => { setTimeout(() => setShow(true), 100); }, []);
+  
+  return (
+    <div className="min-h-screen bg-cheese-yellow flex flex-col items-center justify-center p-8 relative overflow-hidden">
+      {/* Background pattern */}
+      <div className="absolute inset-0 opacity-[0.03]" style={{
+        backgroundImage: `repeating-linear-gradient(0deg, #1a365d 0px, #1a365d 1px, transparent 1px, transparent 40px),
+                          repeating-linear-gradient(90deg, #1a365d 0px, #1a365d 1px, transparent 1px, transparent 40px)`
+      }} />
+
+      <div className={`transition-all duration-700 ${show ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'}`}>
+        {/* Badge */}
+        <div className="flex justify-center mb-6">
+          <div className="w-28 h-28 rounded-full bg-gradient-to-br from-police-blue to-police-mid flex items-center justify-center shadow-2xl shadow-police-blue/30 relative">
+            <div className="absolute inset-1 rounded-full border-2 border-cheese-yellow/20" />
+            <div className="text-center">
+              <Icon name="Shield" size={40} color="#fefcbf" />
+            </div>
+            <div className="absolute -bottom-1 -right-1 w-10 h-10 rounded-full bg-stamp-red flex items-center justify-center border-4 border-cheese-yellow">
+              <Icon name="Heart" size={16} color="white" />
+            </div>
+          </div>
+        </div>
+
+        {/* Title */}
+        <h1 className="text-police-blue font-black text-2xl text-center leading-snug mb-2">
+          东莞行动
+        </h1>
+        <h2 className="shine-effect font-black text-3xl text-center mb-3">
+          王牌拍档巡逻日志
+        </h2>
+        <div className="flex items-center justify-center gap-2 mb-8">
+          <div className="h-px w-8 bg-police-blue/20" />
+          <span className="text-police-mid/50 text-xs tracking-[0.3em] font-bold">DONGGUAN PATROL</span>
+          <div className="h-px w-8 bg-police-blue/20" />
+        </div>
+
+        {/* Subtitle */}
+        <div className="bg-white/60 backdrop-blur-sm rounded-2xl p-4 mb-8 border border-police-blue/5">
+          <p className="text-police-blue/60 text-sm text-center leading-relaxed">
+            两位王牌拍档，东莞城区出现<br />
+            <span className="text-stamp-red font-bold">大量未被记录的美好瞬间</span><br />
+            指挥中心命令你们立即出动巡逻！
+          </p>
+        </div>
+      </div>
+
+      {/* CTA */}
+      <div className={`w-full max-w-xs transition-all duration-700 delay-300 ${show ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'}`}>
+        <button className="w-full py-5 bg-gradient-to-r from-police-blue to-police-mid rounded-2xl text-cheese-yellow font-black text-xl tracking-widest active:scale-[0.95] transition-transform shadow-2xl shadow-police-blue/30 pulse-glow relative overflow-hidden"
+                onClick={onStart}>
+          <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent -skew-x-12 translate-x-[-200%] animate-[shimmer_3s_infinite]" />
+          <span className="relative flex items-center justify-center gap-3">
+            <Icon name="Radio" size={24} color="#fefcbf" />
+            领取今日任务
+          </span>
+        </button>
+        
+        <p className="text-center text-police-blue/30 text-xs mt-4 tracking-wider">
+          ⚡ 任务有效期：仅限今日
+        </p>
+      </div>
+
+      {/* Footer decoration */}
+      <div className="absolute bottom-6 left-0 right-0 flex justify-center gap-1 opacity-20">
+        {Array.from({length: 5}).map((_, i) => (
+          <div key={i} className="w-1.5 h-1.5 rounded-full bg-police-blue" style={{animationDelay: `${i * 0.2}s`}} />
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// ============ NAME INPUT PAGE ============
+const NameInputPage = ({ onConfirm, initialName1, initialName2, initialRoom }) => {
+  const [name1, setName1] = useState(initialName1);
+  const [name2, setName2] = useState(initialName2);
+  const [joinCode, setJoinCode] = useState('');
+  const [mode, setMode] = useState('new'); // 'new' or 'join'
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => { setTimeout(() => setShow(true), 100); }, []);
+
+  const handleCreate = () => {
+    if (!name1.trim() || !name2.trim()) { setError('请填写两位拍档的代号'); return; }
+    const room = generateRoomCode();
+    onConfirm(name1.trim(), name2.trim(), room, []);
+  };
+
+  const handleJoin = () => {
+    const code = joinCode.trim().toUpperCase();
+    if (!code) { setError('请输入房间暗号'); return; }
+    const data = loadRoom(code);
+    if (data) {
+      onConfirm(data.name1, data.name2, code, data.completed || []);
+    } else {
+      setError('未找到该暗号的房间，请核实');
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-cheese-yellow flex flex-col items-center justify-center p-6 relative overflow-hidden">
+      <div className="absolute inset-0 opacity-[0.03]" style={{
+        backgroundImage: `repeating-linear-gradient(0deg, #1a365d 0px, #1a365d 1px, transparent 1px, transparent 40px),
+                          repeating-linear-gradient(90deg, #1a365d 0px, #1a365d 1px, transparent 1px, transparent 40px)`
+      }} />
+
+      <div className={`w-full max-w-sm relative z-10 transition-all duration-700 ${show ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'}`}>
+        {/* Header */}
+        <div className="text-center mb-6">
+          <div className="inline-flex w-16 h-16 rounded-full bg-gradient-to-br from-police-blue to-police-mid items-center justify-center mb-3 shadow-xl">
+            <Icon name="UserPlus" size={28} color="#fefcbf" />
+          </div>
+          <h2 className="text-police-blue font-black text-xl">拍档登记处</h2>
+          <p className="text-police-mid/50 text-xs mt-1 tracking-widest">PARTNER REGISTRATION</p>
+        </div>
+
+        {/* Mode tabs */}
+        <div className="flex bg-white/60 rounded-xl p-1 mb-5 border border-police-blue/5">
+          <button className={`flex-1 py-2.5 rounded-lg text-sm font-bold transition-all ${mode === 'new' ? 'bg-police-blue text-cheese-yellow shadow-md' : 'text-police-blue/50'}`}
+                  onClick={() => { setMode('new'); setError(''); }}>
+            创建新房间
+          </button>
+          <button className={`flex-1 py-2.5 rounded-lg text-sm font-bold transition-all ${mode === 'join' ? 'bg-police-blue text-cheese-yellow shadow-md' : 'text-police-blue/50'}`}
+                  onClick={() => { setMode('join'); setError(''); }}>
+            加入搭档房间
+          </button>
+        </div>
+
+        {mode === 'new' ? (
+          <div className="space-y-4">
+            {/* Name 1 */}
+            <div className="bg-white rounded-2xl p-4 border-2 border-police-blue/10 shadow-sm">
+              <div className="flex items-center gap-2 mb-2">
+                <span className="text-lg">🚔</span>
+                <span className="text-police-blue/50 text-xs font-bold tracking-wider">拍档 A（你的代号）</span>
+              </div>
+              <input 
+                type="text" 
+                maxLength={10}
+                value={name1}
+                onChange={e => { setName1(e.target.value); setError(''); }}
+                placeholder="输入你的名字/昵称"
+                className="w-full text-police-blue font-bold text-lg bg-cheese-yellow/30 rounded-xl px-4 py-3 border border-cheese-deep/20"
+              />
+            </div>
+
+            {/* Name 2 */}
+            <div className="bg-white rounded-2xl p-4 border-2 border-police-blue/10 shadow-sm">
+              <div className="flex items-center gap-2 mb-2">
+                <span className="text-lg">💛</span>
+                <span className="text-police-blue/50 text-xs font-bold tracking-wider">拍档 B（搭档代号）</span>
+              </div>
+              <input 
+                type="text" 
+                maxLength={10}
+                value={name2}
+                onChange={e => { setName2(e.target.value); setError(''); }}
+                placeholder="输入搭档的名字/昵称"
+                className="w-full text-police-blue font-bold text-lg bg-cheese-yellow/30 rounded-xl px-4 py-3 border border-cheese-deep/20"
+              />
+            </div>
+
+            {error && <p className="text-stamp-red text-xs text-center font-bold">{error}</p>}
+
+            <button className="w-full py-4 bg-gradient-to-r from-police-blue to-police-mid rounded-2xl text-cheese-yellow font-black text-lg tracking-wider active:scale-[0.97] transition-transform shadow-xl pulse-glow"
+                    onClick={handleCreate}>
+              <span className="flex items-center justify-center gap-2">
+                <Icon name="Fingerprint" size={22} color="#fefcbf" />
+                建立档案 · 开始任务
+              </span>
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="bg-white rounded-2xl p-5 border-2 border-police-blue/10 shadow-sm text-center">
+              <div className="flex items-center justify-center gap-2 mb-3">
+                <Icon name="Radio" size={18} color="#2c5282" />
+                <span className="text-police-blue/50 text-xs font-bold tracking-wider">输入搭档分享的房间暗号</span>
+              </div>
+              <input 
+                type="text" 
+                maxLength={6}
+                value={joinCode}
+                onChange={e => { setJoinCode(e.target.value.toUpperCase()); setError(''); }}
+                placeholder="6位暗号"
+                className="w-full text-police-blue font-black text-2xl text-center bg-cheese-yellow/30 rounded-xl px-4 py-4 border border-cheese-deep/20 tracking-[0.5em] uppercase"
+              />
+              <p className="text-police-mid/40 text-[10px] mt-2">让你的搭档把房间暗号发给你</p>
+            </div>
+
+            {error && <p className="text-stamp-red text-xs text-center font-bold">{error}</p>}
+
+            <button className="w-full py-4 bg-gradient-to-r from-police-blue to-police-mid rounded-2xl text-cheese-yellow font-black text-lg tracking-wider active:scale-[0.97] transition-transform shadow-xl pulse-glow"
+                    onClick={handleJoin}>
+              <span className="flex items-center justify-center gap-2">
+                <Icon name="Link" size={22} color="#fefcbf" />
+                加入搭档房间
+              </span>
+            </button>
+          </div>
+        )}
+
+        {/* Tip */}
+        <div className="mt-6 bg-police-blue/5 rounded-xl p-3 border border-police-blue/5">
+          <p className="text-police-blue/40 text-[11px] text-center leading-relaxed">
+            {mode === 'new' 
+              ? '💡 创建房间后会生成一个暗号，把暗号发给搭档即可同步进度' 
+              : '💡 输入搭档分享的6位暗号，即可查看并同步巡逻进度'}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ============ MAP PAGE ============
+const MapPage = ({ completed, onOpenLocation, onViewReport, name1, name2, roomCode, onSync, onShare }) => {
+  const allDone = completed.length === 10;
+
+  return (
+    <div className="min-h-screen bg-cheese-yellow">
+      <ProgressBar completed={completed.length} total={10} name1={name1} name2={name2} />
+      
+      {/* Room code + sync bar */}
+      <div className="px-4 pt-3 pb-1">
+        <div className="flex items-center justify-between bg-white/70 rounded-xl px-3 py-2 border border-police-blue/5">
+          <div className="flex items-center gap-2">
+            <Icon name="Radio" size={14} color="#2c5282" />
+            <span className="text-police-mid/50 text-[10px] font-bold">房间暗号</span>
+            <span className="text-police-blue font-black text-sm tracking-[0.2em]">{roomCode}</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button className="px-3 py-1.5 bg-police-blue/5 rounded-lg text-police-blue text-[11px] font-bold active:scale-95 transition-transform flex items-center gap-1"
+                    onClick={onSync}>
+              <Icon name="RefreshCw" size={12} color="#1a365d" />
+              同步
+            </button>
+            <button className="px-3 py-1.5 bg-police-blue rounded-lg text-cheese-yellow text-[11px] font-bold active:scale-95 transition-transform flex items-center gap-1"
+                    onClick={onShare}>
+              <Icon name="Share2" size={12} color="#fefcbf" />
+              分享
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Header bar */}
+      <div className="px-4 pt-3 pb-2">
+        <div className="flex items-center gap-2 mb-1">
+          <Icon name="MapPin" size={18} color="#1a365d" />
+          <h2 className="text-police-blue font-black text-lg">巡逻地图</h2>
+        </div>
+        <p className="text-police-mid/50 text-xs ml-7">东城 · 莞城 辖区</p>
+      </div>
+
+      {/* Cards */}
+      <div className="px-4 pb-6 space-y-3">
+        {LOCATIONS.map((loc, idx) => (
+          <LocationCard
+            key={loc.id}
+            location={loc}
+            index={idx}
+            isCompleted={completed.includes(loc.id)}
+            onTap={onOpenLocation}
+          />
+        ))}
+      </div>
+
+      {/* Report button */}
+      {allDone && (
+        <div className="px-4 pb-10 fade-in-up">
+          <div className="bg-gradient-to-br from-police-blue to-police-mid rounded-2xl p-6 text-center relative overflow-hidden">
+            <div className="absolute inset-0 opacity-10" style={{
+              backgroundImage: `radial-gradient(circle at 20% 50%, #fefcbf 1px, transparent 1px),
+                                radial-gradient(circle at 80% 20%, #fefcbf 1px, transparent 1px),
+                                radial-gradient(circle at 60% 80%, #fefcbf 1px, transparent 1px)`,
+              backgroundSize: '60px 60px'
+            }} />
+            <div className="relative z-10">
+              <div className="text-4xl mb-2">🎉</div>
+              <h3 className="text-cheese-yellow font-black text-xl mb-2">全部巡逻完毕！</h3>
+              <p className="text-cheese-yellow/60 text-sm mb-4">
+                指挥中心确认：{name1} & {name2} 表现卓越
+              </p>
+              <button className="w-full py-4 bg-cheese-deep rounded-xl text-police-blue font-black text-lg active:scale-[0.97] transition-transform"
+                      onClick={onViewReport}>
+                📋 查看结案报告
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom safe area */}
+      <div className="h-6" />
+    </div>
+  );
+};
+
+// ============ REPORT PAGE ============
+const ReportPage = ({ onBack, name1, name2, roomCode }) => {
+  const [show, setShow] = useState(false);
+  const today = new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+  const caseNo = useMemo(() => 'DG-2026-' + String(Math.floor(Math.random() * 9000) + 1000), []);
+  
+  useEffect(() => { setTimeout(() => setShow(true), 200); }, []);
+
+  return (
+    <div className="min-h-screen bg-police-blue flex flex-col relative overflow-hidden">
+      <Confetti />
+      
+      {/* Background */}
+      <div className="absolute inset-0 opacity-5" style={{
+        backgroundImage: `repeating-linear-gradient(0deg, #fefcbf 0px, #fefcbf 1px, transparent 1px, transparent 30px),
+                          repeating-linear-gradient(90deg, #fefcbf 0px, #fefcbf 1px, transparent 1px, transparent 30px)`
+      }} />
+
+      <div className="flex-1 p-5 flex flex-col items-center justify-center relative z-10">
+        <div className={`w-full max-w-sm transition-all duration-700 ${show ? 'opacity-100 scale-100' : 'opacity-0 scale-90'}`}>
+          {/* Report Card */}
+          <div className="bg-cheese-yellow rounded-3xl overflow-hidden shadow-2xl">
+            {/* Report Header */}
+            <div className="bg-gradient-to-r from-police-blue to-police-mid p-5 text-center relative">
+              <div className="absolute top-3 left-3 w-6 h-6 rounded-full border border-cheese-yellow/30 flex items-center justify-center">
+                <Icon name="Star" size={12} color="#fefcbf" />
+              </div>
+              <div className="absolute top-3 right-3 w-6 h-6 rounded-full border border-cheese-yellow/30 flex items-center justify-center">
+                <Icon name="Star" size={12} color="#fefcbf" />
+              </div>
+              <Icon name="Shield" size={32} color="#fefcbf" />
+              <h2 className="text-cheese-yellow font-black text-xl mt-2 tracking-wider">结案报告</h2>
+              <p className="text-cheese-yellow/50 text-[10px] tracking-[0.3em] mt-1">CASE CLOSED REPORT</p>
+            </div>
+
+            {/* Report Body */}
+            <div className="p-5 space-y-4">
+              <div className="text-center">
+                <p className="text-police-blue/40 text-xs">案件编号</p>
+                <p className="text-police-blue font-black text-sm tracking-widest">{caseNo}</p>
+              </div>
+
+              <div className="h-px bg-police-blue/10" />
+
+              <div className="space-y-3">
+                <div className="flex justify-between items-center">
+                  <span className="text-police-blue/50 text-xs">📅 巡逻日期</span>
+                  <span className="text-police-blue font-bold text-sm">{today}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-police-blue/50 text-xs">📍 巡逻辖区</span>
+                  <span className="text-police-blue font-bold text-sm">东城 · 莞城</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-police-blue/50 text-xs">🚔 拍档 A</span>
+                  <span className="text-police-blue font-black text-sm">{name1}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-police-blue/50 text-xs">💛 拍档 B</span>
+                  <span className="text-police-blue font-black text-sm">{name2}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-police-blue/50 text-xs">✅ 完成据点</span>
+                  <span className="text-stamp-red font-black text-sm">10 / 10</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-police-blue/50 text-xs">💕 默契值</span>
+                  <span className="text-stamp-red font-black text-sm">MAX</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-police-blue/50 text-xs">🔑 房间暗号</span>
+                  <span className="text-police-blue font-bold text-sm tracking-wider">{roomCode}</span>
+                </div>
+              </div>
+
+              <div className="h-px bg-police-blue/10" />
+
+              {/* Verdict */}
+              <div className="bg-police-blue/5 rounded-2xl p-4 text-center">
+                <p className="text-police-blue/40 text-[10px] tracking-widest mb-2">指挥中心评语</p>
+                <p className="text-police-blue font-bold text-sm leading-relaxed">
+                  经核实，<span className="text-stamp-red">{name1}</span> 与 <span className="text-stamp-red">{name2}</span> 在东莞城区巡逻期间表现优异，默契度爆表，沿途所有美好瞬间均已成功记录备案。兹认定二位为——
+                </p>
+                <div className="mt-3 inline-block">
+                  <span className="text-stamp-red font-black text-2xl tracking-widest border-b-4 border-stamp-red/30 pb-1">
+                    东莞王牌拍档
+                  </span>
+                </div>
+              </div>
+
+              {/* Stamp */}
+              <div className="flex justify-end pr-2 pt-2">
+                <div className="stamp-anim w-24 h-24 rounded-full border-4 border-stamp-red flex items-center justify-center" style={{transform: 'rotate(-8deg)'}}>
+                  <div className="text-center">
+                    <p className="text-stamp-red font-black text-sm leading-tight">巡察</p>
+                    <p className="text-stamp-red font-black text-sm leading-tight">合格</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="bg-police-blue/5 px-5 py-3 text-center">
+              <p className="text-police-blue/30 text-[10px] tracking-wider">
+                东莞市王牌拍档巡逻大队 · 盖章有效
+              </p>
+            </div>
+          </div>
+
+          {/* Back button */}
+          <button className="w-full mt-5 py-4 bg-white/10 border-2 border-cheese-yellow/30 rounded-2xl text-cheese-yellow font-bold text-base active:scale-[0.97] transition-transform"
+                  onClick={onBack}>
+            返回任务地图
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ============ APP ============
+const App = () => {
+  // Check URL hash for sync data on mount
+  const syncData = useMemo(() => parseSyncFromUrl(), []);
+
+  const [page, setPage] = useState(() => {
+    if (syncData) return 'names'; // show names page pre-filled from sync
+    const lastRoom = localStorage.getItem('patrol_last_room');
+    if (lastRoom && loadRoom(lastRoom)) return 'names';
+    return 'home';
+  });
+  
+  const [name1, setName1] = useState(() => syncData ? syncData.n1 : '');
+  const [name2, setName2] = useState(() => syncData ? syncData.n2 : '');
+  const [roomCode, setRoomCode] = useState(() => syncData ? syncData.r : '');
+  const [completed, setCompleted] = useState(() => syncData ? (syncData.c || []) : []);
+  const [selectedLocation, setSelectedLocation] = useState(null);
+  const [showConfetti, setShowConfetti] = useState(false);
+  const [toast, setToast] = useState({ msg: '', visible: false });
+
+  // If user had a previous room, pre-fill from it
+  useEffect(() => {
+    if (!syncData) {
+      const lastRoom = localStorage.getItem('patrol_last_room');
+      if (lastRoom) {
+        const data = loadRoom(lastRoom);
+        if (data) {
+          setName1(data.name1 || '');
+          setName2(data.name2 || '');
+          setRoomCode(lastRoom);
+          setCompleted(data.completed || []);
+        }
+      }
+    }
+    // Clear hash after reading
+    if (window.location.hash) {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, []);
+
+  // Save to localStorage whenever state changes
+  useEffect(() => {
+    if (roomCode && name1 && name2) {
+      saveRoom(roomCode, { name1, name2, completed });
+    }
+  }, [roomCode, name1, name2, completed]);
+
+  const showToast = (msg) => {
+    setToast({ msg, visible: true });
+    setTimeout(() => setToast(t => ({ ...t, visible: false })), 2000);
+    setTimeout(() => setToast({ msg: '', visible: false }), 2500);
+  };
+
+  const handleStart = () => setPage('names');
+
+  const handleNamesConfirm = (n1, n2, room, comp) => {
+    setName1(n1);
+    setName2(n2);
+    setRoomCode(room);
+    setCompleted(comp);
+    saveRoom(room, { name1: n1, name2: n2, completed: comp });
+    setPage('map');
+  };
+
+  const handleOpenLocation = (loc) => setSelectedLocation(loc);
+  const handleCloseModal = () => setSelectedLocation(null);
+
+  const handleComplete = useCallback((id) => {
+    setCompleted(prev => {
+      if (prev.includes(id)) return prev;
+      const next = [...prev, id];
+      if (next.length === 10) {
+        setTimeout(() => setShowConfetti(true), 800);
+        setTimeout(() => setShowConfetti(false), 5000);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSync = useCallback(() => {
+    if (!roomCode) return;
+    const data = loadRoom(roomCode);
+    if (data && data.completed) {
+      // Merge completed arrays (union)
+      setCompleted(prev => {
+        const merged = [...new Set([...prev, ...data.completed])];
+        return merged.length !== prev.length ? merged : prev;
+      });
+      showToast('已从房间同步最新进度');
+    } else {
+      showToast('当前已是最新进度');
+    }
+  }, [roomCode]);
+
+  const handleShare = useCallback(() => {
+    const url = buildSyncUrl(roomCode, name1, name2, completed);
+    if (navigator.share) {
+      navigator.share({
+        title: `🚔 ${name1} & ${name2} 的巡逻任务`,
+        text: `加入我们的东莞巡逻行动！房间暗号: ${roomCode}`,
+        url,
+      }).catch(() => {});
+    } else if (navigator.clipboard) {
+      navigator.clipboard.writeText(url).then(() => {
+        showToast('同步链接已复制，发给搭档吧');
+      }).catch(() => {
+        showToast('房间暗号: ' + roomCode);
+      });
+    } else {
+      showToast('房间暗号: ' + roomCode);
+    }
+  }, [roomCode, name1, name2, completed]);
+
+  const handleViewReport = () => setPage('report');
+  const handleBackToMap = () => setPage('map');
+
+  return (
+    <div className="max-w-lg mx-auto min-h-screen relative" style={{ maxWidth: '480px' }}>
+      {page === 'home' && <HomePage onStart={handleStart} />}
+      {page === 'names' && (
+        <NameInputPage 
+          onConfirm={handleNamesConfirm} 
+          initialName1={name1}
+          initialName2={name2}
+          initialRoom={roomCode}
+        />
+      )}
+      {page === 'map' && (
+        <MapPage 
+          completed={completed} 
+          onOpenLocation={handleOpenLocation}
+          onViewReport={handleViewReport}
+          name1={name1}
+          name2={name2}
+          roomCode={roomCode}
+          onSync={handleSync}
+          onShare={handleShare}
+        />
+      )}
+      {page === 'report' && (
+        <ReportPage 
+          onBack={handleBackToMap} 
+          name1={name1} 
+          name2={name2}
+          roomCode={roomCode}
+        />
+      )}
+      
+      {selectedLocation && (
+        <MissionModal 
+          location={selectedLocation}
+          isCompleted={completed.includes(selectedLocation.id)}
+          onComplete={handleComplete}
+          onClose={handleCloseModal}
+        />
+      )}
+      
+      {showConfetti && <Confetti />}
+      <Toast message={toast.msg} visible={toast.visible} />
+    </div>
+  );
+};
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
